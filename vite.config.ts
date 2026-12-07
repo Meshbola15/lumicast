@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

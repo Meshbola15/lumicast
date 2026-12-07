@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lumicast · Send</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body class="sender">
+    <main id="setup">
+      <h1><a href="./">Lumicast</a> · Send</h1>
+      <section id="drop" class="drop">
+        <p><strong>Drop a file here</strong> or <label class="link">choose one<input type="file" id="file" hidden /></label></p>
+        <p><button id="sample" type="button">Use a sample image</button></p>
+        <p id="fileinfo" class="muted">No file selected.</p>
+      </section>
+      <section class="settings">
+        <h2>Settings</h2>
+        <div class="grid">
+          <label>Grid <select id="grid"></select></label>
+          <label>Colours <select id="palette"></select></label>
+          <label>Frame hold <input id="hold" type="number" min="0" max="30" step="1" /> <span class="muted">refreshes (0 = auto)</span></label>
+          <label>Blocks <input id="tcols" type="number" min="1" max="8" /> × <input id="trows" type="number" min="1" max="8" /></label>
+        </div>
+        <pre id="capacity" class="muted"></pre>
+      </section>
+      <p><button id="start" class="primary" type="button" disabled>Start transmitting</button></p>
+      <p class="muted small">While transmitting: <kbd>Esc</kbd> stop · <kbd>Space</kbd> pause · <kbd>H</kbd> toggle info.</p>
+    </main>
+    <div id="stage" hidden>
+      <canvas id="canvas"></canvas>
+      <div id="hud"></div>
+    </div>
+    <script type="module" src="./src/sender/main.ts"></script>
+  </body>
+</html>

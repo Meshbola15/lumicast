@@ -20,7 +20,10 @@ export function toGray(rgba: Uint8ClampedArray | Uint8Array, w: number, h: numbe
   return g;
 }
 
-/** 1 = dark. Threshold = 0.85 x local mean over a (2r+1)^2 window. */
+/**
+ * 1 = dark. Threshold = 0.85 x local mean over a (2r+1)^2 window, evaluated once
+ * per 8x8 pixel block (so the per-pixel work is a single compare).
+ */
 export function binarize(gray: Uint8Array, w: number, h: number, out?: Uint8Array, integral?: Uint32Array): Uint8Array {
   const bin = out && out.length >= w * h ? out : new Uint8Array(w * h);
   const W1 = w + 1;
@@ -29,25 +32,33 @@ export function binarize(gray: Uint8Array, w: number, h: number, out?: Uint8Arra
     let row = 0;
     const o = (y + 1) * W1;
     const p = y * W1;
+    const g = y * w;
     for (let x = 0; x < w; x++) {
-      row += gray[y * w + x];
+      row += gray[g + x];
       ii[o + x + 1] = ii[p + x + 1] + row;
     }
   }
   const r = Math.max(6, Math.round(Math.min(w, h) / 24));
-  for (let y = 0; y < h; y++) {
-    const y0 = Math.max(0, y - r);
-    const y1 = Math.min(h, y + r + 1);
-    const a = y0 * W1;
-    const b = y1 * W1;
-    const dy = y1 - y0;
-    for (let x = 0; x < w; x++) {
-      const x0 = Math.max(0, x - r);
-      const x1 = Math.min(w, x + r + 1);
-      const sum = ii[b + x1] - ii[b + x0] - ii[a + x1] + ii[a + x0];
-      const cnt = (x1 - x0) * dy;
-      bin[y * w + x] = gray[y * w + x] * cnt * 100 < sum * 85 ? 1 : 0;
+  const B = 8;
+  const bw = Math.ceil(w / B);
+  const bh = Math.ceil(h / B);
+  const thr = new Uint8Array(bw * bh);
+  for (let by = 0; by < bh; by++) {
+    const cy = by * B + B / 2;
+    const y0 = Math.max(0, cy - r);
+    const y1 = Math.min(h, cy + r);
+    for (let bx = 0; bx < bw; bx++) {
+      const cx = bx * B + B / 2;
+      const x0 = Math.max(0, cx - r);
+      const x1 = Math.min(w, cx + r);
+      const sum = ii[y1 * W1 + x1] - ii[y1 * W1 + x0] - ii[y0 * W1 + x1] + ii[y0 * W1 + x0];
+      thr[by * bw + bx] = Math.min(255, Math.round((sum * 0.85) / ((x1 - x0) * (y1 - y0))));
     }
+  }
+  for (let y = 0; y < h; y++) {
+    const tr = (y >> 3) * bw;
+    const g = y * w;
+    for (let x = 0; x < w; x++) bin[g + x] = gray[g + x] < thr[tr + (x >> 3)] ? 1 : 0;
   }
   return bin;
 }

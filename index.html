@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Lumicast</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body class="landing">
+    <main>
+      <h1>Lumicast</h1>
+      <p class="lede">Send a file from a screen to a phone using light only. No Wi-Fi, no Bluetooth, no internet between the devices.</p>
+      <div class="choices">
+        <a class="choice" href="./send.html"><strong>Send</strong><span>on a laptop or desktop</span></a>
+        <a class="choice" href="./receive.html"><strong>Receive</strong><span>on a phone with a camera</span></a>
+      </div>
+      <p class="hint" id="hint"></p>
+    </main>
+    <script type="module">
+      const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
+      document.getElementById('hint').textContent = mobile
+        ? 'Looks like a phone: tap Receive, then open Send on your computer.'
+        : 'Looks like a computer: click Send, then open this page on your phone and tap Receive.';
+      document.querySelectorAll('.choice')[mobile ? 1 : 0].classList.add('suggested');
+    </script>
+  </body>
+</html>

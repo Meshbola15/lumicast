@@ -68,7 +68,7 @@ export function render(cells: Uint8Array, cfg: FrameConfig, palette: RGB[], o: C
       lin[i + 1] = g / 4;
       lin[i + 2] = b / 4;
     }
-  let buf = lin;
+  let buf: Float32Array = lin;
   const br = o.blur ?? 0;
   if (br > 0) buf = boxBlur(boxBlur(buf, W, H, br), W, H, br);
   const gain = o.gain ?? [1, 1, 1];
@@ -107,7 +107,7 @@ export function render(cells: Uint8Array, cfg: FrameConfig, palette: RGB[], o: C
   return { data: out, width: W, height: H };
 }
 
-function boxBlur(src: Float32Array, W: number, H: number, r: number): Float32Array {
+function boxBlur(src: Float32Array, W: number, H: number, r: number): Float32Array<ArrayBuffer> {
   const tmp = new Float32Array(src.length);
   const out = new Float32Array(src.length);
   const n = 2 * r + 1;
