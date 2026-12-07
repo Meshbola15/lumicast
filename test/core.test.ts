@@ -32,7 +32,7 @@ describe('primitives', () => {
 
   it('packets and metadata round-trip; CRC catches bit flips', () => {
     const payload = new Uint8Array(80).map((_, i) => i * 7);
-    const bytes = encodePacket({ session: 0xbeef, k: 1234, esi: 99, payload }, 92, 80);
+    const bytes = encodePacket({ session: 0xbeef, k: 1234, esi: 99, payload }, 80);
     const p = decodePacket(bytes, 80)!;
     expect(p.session).toBe(0xbeef);
     expect(p.k).toBe(1234);

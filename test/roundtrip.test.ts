@@ -117,3 +117,47 @@ describe('screen -> camera round trip (software)', () => {
     expect([...res.bytes]).toEqual([...file.bytes]);
   });
 });
+
+describe('camera YUV frames (WebCodecs path)', () => {
+  it('decodes from NV12 and I420 planes like a real camera delivers them', async () => {
+    const { yuvSource } = await import('../src/core/pixels.ts');
+    const cfg = BASE;
+    const file = await makeFile(4000);
+    const enc = new FrameEncoder(file, cfg, 0x55);
+    const W = 1280;
+    const H = 720;
+    const img = render(enc.next(), cfg, PALETTES.cmyk.colors, { width: W, height: H, corners: viewCorners(W, H, cfg, { skew: 0.05 }), blur: 1, noise: 3 });
+    const d = img.data;
+    // stride padding as hardware often adds
+    const ys = W + 64;
+    const Y = new Uint8Array(ys * H);
+    const cw = W / 2;
+    const ch = H / 2;
+    const U = new Uint8Array(cw * ch);
+    const V = new Uint8Array(cw * ch);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const p = (y * W + x) * 4;
+        Y[y * ys + x] = Math.round(0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]);
+      }
+    for (let y = 0; y < ch; y++)
+      for (let x = 0; x < cw; x++) {
+        const p = (2 * y * W + 2 * x) * 4;
+        U[y * cw + x] = Math.max(0, Math.min(255, Math.round(-0.1687 * d[p] - 0.3313 * d[p + 1] + 0.5 * d[p + 2] + 128)));
+        V[y * cw + x] = Math.max(0, Math.min(255, Math.round(0.5 * d[p] - 0.4187 * d[p + 1] - 0.0813 * d[p + 2] + 128)));
+      }
+    const i420 = yuvSource({ width: W, height: H, y: Y, yOffset: 0, yStride: ys, u: U, uOffset: 0, v: V, vOffset: 0, uvStride: cw, step: 1 });
+    const uv = new Uint8Array(cw * ch * 2);
+    for (let i = 0; i < cw * ch; i++) {
+      uv[2 * i] = U[i];
+      uv[2 * i + 1] = V[i];
+    }
+    const nv12 = yuvSource({ width: W, height: H, y: Y, yOffset: 0, yStride: ys, u: uv, uOffset: 0, v: uv, vOffset: 1, uvStride: cw * 2, step: 2 });
+    for (const src of [i420, nv12]) {
+      const r = decodeFrame(src);
+      expect(r.found).toBe(true);
+      expect(r.blocksBad).toBe(0);
+      expect(r.blocksOk).toBe(12);
+    }
+  });
+});

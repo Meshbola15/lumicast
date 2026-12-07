@@ -27,6 +27,7 @@ check(ok, `file received via fake camera (${((Date.now() - t0) / 1000).toFixed(1
 console.log('   title:', await rp.textContent('#donetitle'));
 console.log('   info :', (await rp.textContent('#doneinfo'))?.replace(/\n/g, ' | '));
 check((await rp.textContent('#donetitle'))?.includes('✓') ?? false, 'SHA-256 verified');
+check(/source +VideoFrame/.test((await rp.textContent('#diag')) ?? ''), 'camera frames decoded via WebCodecs VideoFrame');
 console.log('   diag :\n' + (await rp.textContent('#diag'))?.split('\n').map((l) => '      ' + l).join('\n'));
 
 // ---- sender ----

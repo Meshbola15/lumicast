@@ -1,6 +1,7 @@
 // Camera image -> packets.
 
-import { binarize, findFinders, pickQuads, toGray, toGrayHalf, type Finder } from './detect.ts';
+import { binarize, findFinders, pickQuads, type Finder } from './detect.ts';
+import { isPixelSource, rgbaSource, type ImageLike, type PixelSource } from './pixels.ts';
 import { homography, project, type Mat3, type Pt } from './homography.ts';
 import {
   CORNER,
@@ -14,13 +15,10 @@ import {
   type FrameConfig,
   type Layout,
 } from './layout.ts';
+import { decodeBlock } from './block.ts';
 import { decodePacket, type Packet } from './packet.ts';
 
-export interface ImageLike {
-  data: Uint8ClampedArray | Uint8Array;
-  width: number;
-  height: number;
-}
+export type { ImageLike } from './pixels.ts';
 
 export interface DecodeResult {
   found: boolean;
@@ -34,6 +32,9 @@ export interface DecodeResult {
   packets: Packet[];
   blocksOk: number;
   blocksBad: number;
+  /** Blocks that passed only thanks to Reed–Solomon, and bytes it corrected. */
+  blocksFixed: number;
+  bytesFixed: number;
   /** Mean calibration colour per palette entry, as seen by the camera. */
   palette?: [number, number, number][];
   /** Mean ratio (nearest distance / second-nearest distance); lower = cleaner. */
@@ -52,48 +53,6 @@ export interface DecoderState {
 }
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-
-/** Mean luminance around (x,y), read straight from the RGBA frame. */
-function sampleGray(d: Uint8ClampedArray | Uint8Array, w: number, h: number, x: number, y: number, r: number): number {
-  const cx = Math.floor(x);
-  const cy = Math.floor(y);
-  let sum = 0;
-  let n = 0;
-  for (let yy = cy - r; yy <= cy + r; yy++) {
-    if (yy < 0 || yy >= h) continue;
-    for (let xx = cx - r; xx <= cx + r; xx++) {
-      if (xx < 0 || xx >= w) continue;
-      const p = (yy * w + xx) * 4;
-      sum += (d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8;
-      n++;
-    }
-  }
-  return n ? sum / n : 128;
-}
-
-function sampleRGB(d: Uint8ClampedArray | Uint8Array, w: number, h: number, x: number, y: number, r: number, out: Float32Array, o: number): void {
-  const cx = Math.floor(x);
-  const cy = Math.floor(y);
-  let R = 0;
-  let G = 0;
-  let B = 0;
-  let n = 0;
-  for (let yy = cy - r; yy <= cy + r; yy++) {
-    if (yy < 0 || yy >= h) continue;
-    for (let xx = cx - r; xx <= cx + r; xx++) {
-      if (xx < 0 || xx >= w) continue;
-      const p = (yy * w + xx) * 4;
-      R += d[p];
-      G += d[p + 1];
-      B += d[p + 2];
-      n++;
-    }
-  }
-  n = n || 1;
-  out[o] = R / n;
-  out[o + 1] = G / n;
-  out[o + 2] = B / n;
-}
 
 /** Map grid coords to image through the finder-centre homography for a given (w,h). */
 function gridMapper(pts: Pt[], w: number, h: number): Mat3 | null {
@@ -114,46 +73,46 @@ function estimateDims(pts: Pt[], module: number): [number, number] {
 }
 
 /** Local black / white luminance references around each finder. */
-function finderRefs(g: Uint8ClampedArray | Uint8Array, iw: number, ih: number, H: Mat3, w: number, h: number, r: number): { black: number[]; white: number[] } {
+function finderRefs(g: PixelSource, H: Mat3, w: number, h: number, r: number): { black: number[]; white: number[] } {
   const black: number[] = [];
   const white: number[] = [];
   for (const [fx, fy] of finderCenters(w, h)) {
     const [bx, by] = project(H, fx, fy);
-    black.push(sampleGray(g, iw, ih, bx, by, r));
+    black.push(g.gray(bx, by, r));
     let s = 0;
     for (const [ox, oy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) {
       const [x, y] = project(H, fx + ox, fy + oy);
-      s += sampleGray(g, iw, ih, x, y, r);
+      s += g.gray(x, y, r);
     }
     white.push(s / 4);
   }
   return { black, white };
 }
 
-function readFormat(g: Uint8ClampedArray | Uint8Array, iw: number, ih: number, H: Mat3, w: number, h: number, r: number): FrameConfig | null {
-  const { black, white } = finderRefs(g, iw, ih, H, w, h, r);
+function readFormat(g: PixelSource, H: Mat3, w: number, h: number, r: number): FrameConfig | null {
+  const { black, white } = finderRefs(g, H, w, h, r);
   const bits = new Uint8Array(32);
   formatCenters(w, h).forEach(([x, y], i) => {
     const c = i >> 3;
     const [px, py] = project(H, x, y);
-    bits[i] = sampleGray(g, iw, ih, px, py, r) < (black[c] + white[c]) / 2 ? 1 : 0;
+    bits[i] = g.gray(px, py, r) < (black[c] + white[c]) / 2 ? 1 : 0;
   });
   return decodeFormat(bits);
 }
 
 /** Darkness of the TL orientation block relative to the other three corners. */
-function orientScore(g: Uint8ClampedArray | Uint8Array, iw: number, ih: number, H: Mat3, w: number, h: number, r: number): number {
-  const { black, white } = finderRefs(g, iw, ih, H, w, h, r);
+function orientScore(g: PixelSource, H: Mat3, w: number, h: number, r: number): number {
+  const { black, white } = finderRefs(g, H, w, h, r);
   const dark = orientCenters(w, h).map(([x, y], c) => {
     const [px, py] = project(H, x, y);
-    const v = sampleGray(g, iw, ih, px, py, r);
+    const v = g.gray(px, py, r);
     return (white[c] - v) / Math.max(10, white[c] - black[c]);
   });
   return dark[0] - Math.max(dark[1], dark[2], dark[3]);
 }
 
 /** Find orientation + config for a quad of finder centres (clockwise order). */
-function resolveQuad(g: Uint8ClampedArray | Uint8Array, iw: number, ih: number, ordered: Pt[], module: number, hint?: FrameConfig): { pts: Pt[]; cfg: FrameConfig; H: Mat3 } | null {
+function resolveQuad(g: PixelSource, ordered: Pt[], module: number, hint?: FrameConfig): { pts: Pt[]; cfg: FrameConfig; H: Mat3 } | null {
   const r = module >= 5 ? 1 : 0;
   let best: { score: number; pts: Pt[] } | null = null;
   for (let rot = 0; rot < 4; rot++) {
@@ -163,7 +122,7 @@ function resolveQuad(g: Uint8ClampedArray | Uint8Array, iw: number, ih: number, 
       const [w, h] = estimateDims(pts, module);
       const Hg = gridMapper(pts, w, h);
       if (!Hg) continue;
-      const score = orientScore(g, iw, ih, Hg, w, h, r);
+      const score = orientScore(g, Hg, w, h, r);
       if (!best || score > best.score) best = { score, pts };
     }
   }
@@ -180,12 +139,12 @@ function resolveQuad(g: Uint8ClampedArray | Uint8Array, iw: number, ih: number, 
   for (const t of tries) {
     const Hg = gridMapper(t.pts, t.w, t.h);
     if (!Hg) continue;
-    const cfg = readFormat(g, iw, ih, Hg, t.w, t.h, r);
+    const cfg = readFormat(g, Hg, t.w, t.h, r);
     if (!cfg) continue;
     // re-read with the exact grid size and require agreement
     const He = gridMapper(t.pts, cfg.w, cfg.h);
     if (!He) continue;
-    const cfg2 = readFormat(g, iw, ih, He, cfg.w, cfg.h, r);
+    const cfg2 = readFormat(g, He, cfg.w, cfg.h, r);
     if (!cfg2 || configKey(cfg2) !== configKey(cfg)) continue;
     return { pts: t.pts, cfg, H: He };
   }
@@ -193,8 +152,7 @@ function resolveQuad(g: Uint8ClampedArray | Uint8Array, iw: number, ih: number, 
 }
 
 /** Sample the calibration rows and classify every data cell. */
-function readCells(img: ImageLike, H: Mat3, L: Layout, module: number): { values: Uint8Array; palette: [number, number, number][]; ambiguity: number } {
-  const { data, width: iw, height: ih } = img;
+function readCells(img: PixelSource, H: Mat3, L: Layout, module: number): { values: Uint8Array; palette: [number, number, number][]; ambiguity: number } {
   const { w, h } = L.cfg;
   const n = L.n;
   const S = L.calSegments;
@@ -208,7 +166,7 @@ function readCells(img: ImageLike, H: Mat3, L: Layout, module: number): { values
       for (let c = 0; c < n; c++) {
         const x = CORNER + k * n + c + 0.5;
         const [px, py] = project(H, x, rows[row]);
-        sampleRGB(data, iw, ih, px, py, r, raw[row], (k * n + c) * 3);
+        img.rgb(px, py, r, raw[row], (k * n + c) * 3);
       }
   // smooth over neighbouring segments
   const ref = [new Float32Array(S * n * 3), new Float32Array(S * n * 3)];
@@ -241,7 +199,7 @@ function readCells(img: ImageLike, H: Mat3, L: Layout, module: number): { values
     const x = cell % w;
     const y = (cell - x) / w;
     const [px, py] = project(H, x + 0.5, y + 0.5);
-    sampleRGB(data, iw, ih, px, py, r, tmp, 0);
+    img.rgb(px, py, r, tmp, 0);
     const k = Math.max(0, Math.min(S - 1, Math.floor((x - CORNER) / n)));
     const t = Math.max(0, Math.min(1, (y + 0.5 - L.calTopY) / (L.calBottomY - L.calTopY)));
     const top = ref[0];
@@ -285,18 +243,19 @@ function valuesToBlocks(values: Uint8Array, L: Layout): Uint8Array[] {
   return out;
 }
 
-export function decodeFrame(img: ImageLike, state: DecoderState = {}): DecodeResult {
+export function decodeFrame(input: ImageLike | PixelSource, state: DecoderState = {}): DecodeResult {
   const t0 = now();
+  const img = isPixelSource(input) ? input : rgbaSource(input);
   const { width: iw, height: ih } = img;
   // Detect finders on a 2x-downscaled image when cells are big enough (4x less work).
   const scale = state.lastModule && state.lastModule >= 9 ? 2 : 1;
   const dw = Math.floor(iw / scale);
   const dh = Math.floor(ih / scale);
-  state.gray = scale === 1 ? toGray(img.data, iw, ih, state.gray) : toGrayHalf(img.data, iw, dw, dh, state.gray);
+  state.gray = img.luma(scale, state.gray);
   state.integral = state.integral && state.integral.length >= (dw + 1) * (dh + 1) ? state.integral : new Uint32Array((dw + 1) * (dh + 1));
   state.bin = binarize(state.gray, dw, dh, state.bin, state.integral);
   const t1 = now();
-  const res: DecodeResult = { found: false, candidates: 0, packets: [], blocksOk: 0, blocksBad: 0, scale, ms: { prep: t1 - t0, detect: 0, sample: 0, total: 0 } };
+  const res: DecodeResult = { found: false, candidates: 0, packets: [], blocksOk: 0, blocksBad: 0, blocksFixed: 0, bytesFixed: 0, scale, ms: { prep: t1 - t0, detect: 0, sample: 0, total: 0 } };
 
   const rowStep = dh > 900 ? 2 : 1;
   const finders: Finder[] = findFinders(state.bin, dw, dh, rowStep);
@@ -311,7 +270,7 @@ export function decodeFrame(img: ImageLike, state: DecoderState = {}): DecodeRes
   let resolved: { pts: Pt[]; cfg: FrameConfig; H: Mat3 } | null = null;
   let module = 0;
   for (const q of quads) {
-    resolved = resolveQuad(img.data, iw, ih, q.pts, q.module, state.lastCfg);
+    resolved = resolveQuad(img, q.pts, q.module, state.lastCfg);
     if (resolved) {
       module = q.module;
       break;
@@ -339,10 +298,13 @@ export function decodeFrame(img: ImageLike, state: DecoderState = {}): DecodeRes
   res.palette = palette;
   res.ambiguity = ambiguity;
   for (const bytes of valuesToBlocks(values, L)) {
-    const p = decodePacket(bytes, L.payloadBytes);
+    const blk = decodeBlock(L, bytes);
+    const p = blk && decodePacket(blk.msg, L.payloadBytes);
     if (p) {
       res.packets.push(p);
       res.blocksOk++;
+      res.bytesFixed += blk!.fixed;
+      if (blk!.fixed) res.blocksFixed++;
     } else res.blocksBad++;
   }
   const t3 = now();

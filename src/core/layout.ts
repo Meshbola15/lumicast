@@ -64,6 +64,8 @@ export interface Layout {
   payloadBytes: number;
   /** Whitening value per stream position (XORed into each cell value). */
   whiten: Uint8Array;
+  /** Reed–Solomon layout inside each block. */
+  rs: RsPlan;
   /** Centres of the 32 format bits, grid coords. */
   formatCenters: [number, number][];
   /** Centres of the 4 orientation blocks, TL TR BR BL. */
@@ -114,8 +116,28 @@ export function orientCenters(w: number, h: number): [number, number][] {
   return out;
 }
 
-export function eccBytes(ecc: number): number {
-  return [0, 0, 0, 0][ecc] ?? 0;
+/** Fraction of each block spent on Reed–Solomon parity, per ecc level. */
+export const ECC_FRACTION = [0, 0.06, 0.12, 0.2];
+
+export interface RsPlan {
+  /** Number of interleaved RS codewords per block (blocks over 255 bytes need several). */
+  m: number;
+  /** Length and parity count of each codeword. */
+  len: number[];
+  nsym: number[];
+  parity: number;
+}
+
+export function rsPlan(blockBytes: number, ecc: number): RsPlan {
+  const m = Math.max(1, Math.ceil(blockBytes / 255));
+  const len: number[] = [];
+  const nsym: number[] = [];
+  for (let j = 0; j < m; j++) {
+    const l = Math.floor((blockBytes - j - 1) / m) + 1;
+    len.push(l);
+    nsym.push(ecc ? Math.max(2, 2 * Math.round((l * ECC_FRACTION[ecc]) / 2)) : 0);
+  }
+  return { m, len, nsym, parity: nsym.reduce((a, b) => a + b, 0) };
 }
 
 export function configError(cfg: FrameConfig): string | null {
@@ -124,7 +146,7 @@ export function configError(cfg: FrameConfig): string | null {
   if (!Number.isInteger(h) || h % 2 || h < 24 || h > 254) return 'height must be even, 24..254';
   if (bpc < 1 || bpc > 3) return 'bits per cell must be 1..3';
   if (tileCols < 1 || tileCols > 8 || tileRows < 1 || tileRows > 8) return 'tiles must be 1..8';
-  if (ecc !== 0) return 'ecc not implemented yet';
+  if (ecc < 0 || ecc > 3) return 'ecc level must be 0..3';
   return null;
 }
 
@@ -200,7 +222,8 @@ export function buildLayout(cfg: FrameConfig): Layout {
   const numBlocks = cfg.tileCols * cfg.tileRows;
   const cellsPerBlock = Math.floor(dataOrder.length / numBlocks);
   const blockBytes = Math.floor((cellsPerBlock * bpc) / 8);
-  const payloadBytes = blockBytes - HEADER_BYTES - CRC_BYTES - eccBytes(cfg.ecc);
+  const rs = rsPlan(blockBytes, cfg.ecc);
+  const payloadBytes = blockBytes - HEADER_BYTES - CRC_BYTES - rs.parity;
   if (payloadBytes < MIN_PAYLOAD)
     throw new Error(`invalid frame config: blocks too small (${payloadBytes} B payload, need ${MIN_PAYLOAD})`);
 
@@ -218,6 +241,7 @@ export function buildLayout(cfg: FrameConfig): Layout {
     blockBytes,
     payloadBytes,
     whiten,
+    rs,
     formatCenters: formatCenters(w, h),
     orientCenters: orientCenters(w, h),
     finderCenters: finderCenters(w, h),

@@ -24,8 +24,9 @@ export interface FileMeta {
   name: string;
 }
 
-export function encodePacket(p: Packet, blockBytes: number, payloadBytes: number): Uint8Array {
-  const out = new Uint8Array(blockBytes);
+/** Header + payload + CRC32 (the RS layer, if any, is added by block.ts). */
+export function encodePacket(p: Packet, payloadBytes: number): Uint8Array {
+  const out = new Uint8Array(HEADER_BYTES + payloadBytes + CRC_BYTES);
   out[0] = (p.session >>> 8) & 255;
   out[1] = p.session & 255;
   out[2] = (p.k >>> 16) & 255;

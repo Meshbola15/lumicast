@@ -9,6 +9,7 @@ import {
   type FrameConfig,
   type Layout,
 } from './layout.ts';
+import { encodeBlock } from './block.ts';
 import { LtEncoder } from './lt.ts';
 import { ESI_MOD, META_ESI, encodeMeta, encodePacket, type FileMeta } from './packet.ts';
 
@@ -72,11 +73,10 @@ export class FrameEncoder {
     // leftover data cells (beyond the last block) carry whitening noise only
     const used = this.layout.numBlocks * this.layout.cellsPerBlock;
     for (let s = used; s < this.layout.dataOrder.length; s++) this.template[this.layout.dataOrder[s]] = this.layout.whiten[s];
-    const { blockBytes, payloadBytes } = this.layout;
-    this.metaBlock = encodePacket(
-      { session: this.session, k: this.lt.k, esi: META_ESI, payload: encodeMeta(file.meta, payloadBytes) },
-      blockBytes,
-      payloadBytes,
+    const { payloadBytes } = this.layout;
+    this.metaBlock = encodeBlock(
+      this.layout,
+      encodePacket({ session: this.session, k: this.lt.k, esi: META_ESI, payload: encodeMeta(file.meta, payloadBytes) }, payloadBytes),
     );
   }
 
@@ -94,11 +94,7 @@ export class FrameEncoder {
       else {
         const esi = this.esi;
         this.esi = (this.esi + 1) % ESI_MOD;
-        bytes = encodePacket(
-          { session: this.session, k: this.lt.k, esi, payload: this.lt.symbol(esi) },
-          L.blockBytes,
-          L.payloadBytes,
-        );
+        bytes = encodeBlock(L, encodePacket({ session: this.session, k: this.lt.k, esi, payload: this.lt.symbol(esi) }, L.payloadBytes));
       }
       writeBlock(cells, L, b, bytes);
     }

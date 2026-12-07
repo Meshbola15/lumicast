@@ -13,7 +13,14 @@ const doneEl = $('done');
 
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 let busy = false;
-let mode: 'bitmap' | 'imagedata' = typeof createImageBitmap === 'function' && typeof OffscreenCanvas !== 'undefined' ? 'bitmap' : 'imagedata';
+type Mode = 'videoframe' | 'bitmap' | 'imagedata';
+const canBitmap = typeof createImageBitmap === 'function' && typeof OffscreenCanvas !== 'undefined';
+let mode: Mode = typeof VideoFrame === 'function' ? 'videoframe' : canBitmap ? 'bitmap' : 'imagedata';
+function fallback(why: string) {
+  const next: Mode = mode === 'videoframe' && canBitmap ? 'bitmap' : 'imagedata';
+  logError(`capture ${mode} → ${next}: ${why}`);
+  mode = next;
+}
 let track: MediaStreamTrack | null = null;
 let last: Stats | null = null;
 let received: { name: string; bytes: ArrayBuffer; sha256: string; expected: string; verified: boolean; seconds: number } | null = null;
@@ -38,7 +45,10 @@ async function pump() {
   busy = true;
   const t = performance.now();
   try {
-    if (mode === 'bitmap') {
+    if (mode === 'videoframe') {
+      const videoFrame = new VideoFrame(video);
+      send({ type: 'frame', videoFrame }, [videoFrame]);
+    } else if (mode === 'bitmap') {
       const bitmap = await createImageBitmap(video);
       send({ type: 'frame', bitmap }, [bitmap]);
     } else {
@@ -56,7 +66,7 @@ async function pump() {
     captureMs = captureMs * 0.9 + (performance.now() - t) * 0.1;
   } catch (e) {
     busy = false;
-    if (mode === 'bitmap') mode = 'imagedata';
+    if (mode !== 'imagedata') fallback(e instanceof Error ? e.message : String(e));
     else logError(e);
   }
 }
@@ -74,6 +84,8 @@ worker.onmessage = (e: MessageEvent<WorkerOut>) => {
     busy = false;
   } else if (m.type === 'need-imagedata') {
     mode = 'imagedata';
+  } else if (m.type === 'need-fallback') {
+    fallback(m.reason);
   } else if (m.type === 'stats') {
     last = m.stats;
     render(m.stats);
@@ -172,6 +184,8 @@ function drawOverlay(s: Stats) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, w, h);
   if (!s.quad) return;
+  // Raw camera frames can arrive in sensor orientation; decoding doesn't care, the outline would be wrong.
+  if (video.videoWidth && s.imgW > s.imgH !== video.videoWidth > video.videoHeight) return;
   const r = videoRect();
   const sx = (r.s * dpr * (video.videoWidth || s.imgW)) / s.imgW;
   g.setTransform(sx, 0, 0, sx, r.ox * dpr, r.oy * dpr);
@@ -217,10 +231,11 @@ function diagText(s: Stats): string {
   return [
     `markers   ${s.found ? 'FOUND' : 'no'}${s.found ? '' : ` (${s.reason}, ${s.candidates} cand.)`}`,
     `camera    ${s.imgW}×${s.imgH} @ ${camFps ? camFps.toFixed(0) : "…"} fps`,
-    `decode    ${s.decodeFps.toFixed(1)} fps · ${s.ms.worker.toFixed(0)} ms (prep ${s.ms.prep.toFixed(0)} / det ${s.ms.detect.toFixed(0)} / read ${s.ms.sample.toFixed(0)})`,
+    `decode    ${s.decodeFps.toFixed(1)} fps · ${s.ms.worker.toFixed(0)} ms (copy ${s.ms.copy.toFixed(0)} / prep ${s.ms.prep.toFixed(0)} / det ${s.ms.detect.toFixed(0)} / read ${s.ms.sample.toFixed(0)})`,
+    `source    ${s.source}`,
     `lock      ${(s.foundRate * 100).toFixed(0)}% of frames${s.module ? ` · cell ≈ ${s.module.toFixed(1)} px` : ''}`,
-    `blocks/s  ${s.okPerSec.toFixed(0)} ok · ${s.badPerSec.toFixed(0)} CRC fail (this frame ${s.frameOk}/${s.frameOk + s.frameBad})`,
-    c ? `code      ${c.w}×${c.h} · ${1 << c.bpc} col · ${c.tileCols}×${c.tileRows} blocks · ${s.payloadBytes} B` : 'code      –',
+    `blocks/s  ${s.okPerSec.toFixed(0)} ok · ${s.badPerSec.toFixed(0)} CRC fail · ${s.blocksFixedPerSec.toFixed(0)} repaired (${s.bytesFixedPerSec.toFixed(0)} B/s) · frame ${s.frameOk}/${s.frameOk + s.frameBad}`,
+    c ? `code      ${c.w}×${c.h} · ${1 << c.bpc} col · ${c.tileCols}×${c.tileRows} blocks · ${s.payloadBytes} B · ECC ${['off', '6%', '12%', '20%'][c.ecc]}` : 'code      –',
     s.ambiguity != null ? `colour    ambiguity ${s.ambiguity.toFixed(2)} (0 clean, 1 coin-flip)` : 'colour    –',
     `file      ${s.meta ? `${s.meta.name} · ${fmtBytes(s.meta.size)}` : s.k ? 'waiting for metadata' : '–'}`,
     `progress  ${(s.progress * 100).toFixed(1)}% · ${s.received}/${s.k} symbols (${s.decoded} solved)`,

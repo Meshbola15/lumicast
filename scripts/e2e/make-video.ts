@@ -4,7 +4,7 @@ import { FrameEncoder, PALETTES } from '../../src/core/encoder.ts';
 import { sha256 } from '../../src/core/util.ts';
 import { render, viewCorners } from '../../src/sim/camera.ts';
 const W = 960, H = 540;
-const cfg = { w: 96, h: 54, bpc: 2, tileCols: 4, tileRows: 3, ecc: 0 };
+const cfg = { w: 96, h: 54, bpc: 2, tileCols: 4, tileRows: 3, ecc: 1 };
 const bytes = new Uint8Array(3000).map((_, i) => (i * 97 + 13) & 255);
 
 const enc = new FrameEncoder({ bytes, meta: { size: bytes.length, sha256: await sha256(bytes), name: 'test.bin' } }, cfg, 0x7777);
@@ -12,7 +12,7 @@ const fd = openSync(new URL('./code.y4m', import.meta.url), 'w');
 writeSync(fd, `YUV4MPEG2 W${W} H${H} F30:1 Ip A1:1 C420jpeg\n`);
 const corners = viewCorners(W, H, cfg, { fill: 0.85, skew: 0.05, rotate: 2 });
 for (let f = 0; f < 30; f++) {
-  const img = render(enc.next(), cfg, PALETTES.cmyk.colors, { width: W, height: H, corners, blur: 1, noise: 3, seed: f + 1 });
+  const img = render(enc.next(), cfg, PALETTES.cmyk.colors, { width: W, height: H, corners, blur: 1, noise: 8, seed: f + 1 });
   const d = img.data;
   const Y = Buffer.alloc(W * H), U = Buffer.alloc(W * H / 4), V = Buffer.alloc(W * H / 4);
   for (let i = 0; i < W * H; i++) Y[i] = Math.round(0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]);

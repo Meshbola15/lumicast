@@ -14,19 +14,22 @@ interface Settings {
   trows: number;
   /** Target frames per second when hold = 0 (auto). */
   fps: number;
+  /** Reed–Solomon level 0..3 (off, 6%, 12%, 20% of each block). */
+  ecc: number;
 }
 
 const PRESETS: Record<string, { label: string; s: Omit<Settings, 'hold'> }> = {
-  reliable: { label: 'Reliable', s: { grid: '96x54', palette: 'cmyk', tcols: 4, trows: 3, fps: 15 } },
-  fast: { label: 'Fast', s: { grid: '128x72', palette: 'cube', tcols: 4, trows: 4, fps: 15 } },
-  turbo: { label: 'Turbo (needs a good camera)', s: { grid: '160x90', palette: 'cube', tcols: 5, trows: 4, fps: 20 } },
+  reliable: { label: 'Reliable', s: { grid: '96x54', palette: 'cmyk', tcols: 4, trows: 3, fps: 15, ecc: 1 } },
+  fast: { label: 'Fast', s: { grid: '128x72', palette: 'cube', tcols: 4, trows: 4, fps: 15, ecc: 1 } },
+  turbo: { label: 'Turbo (needs a good camera)', s: { grid: '160x90', palette: 'cube', tcols: 5, trows: 4, fps: 20, ecc: 1 } },
 };
 
-const DEFAULTS: Settings = { grid: '96x54', palette: 'cmyk', hold: 0, tcols: 4, trows: 3, fps: 15 };
+const DEFAULTS: Settings = { grid: '96x54', palette: 'cmyk', hold: 0, tcols: 4, trows: 3, fps: 15, ecc: 1 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const els = {
   speed: $<HTMLSelectElement>('speed'),
+  ecc: $<HTMLSelectElement>('ecc'),
   grid: $<HTMLSelectElement>('grid'),
   palette: $<HTMLSelectElement>('palette'),
   hold: $<HTMLInputElement>('hold'),
@@ -76,6 +79,7 @@ function writeForm(s: Settings) {
   els.speed.value = presetOf(s);
   els.grid.value = s.grid;
   els.palette.value = s.palette;
+  els.ecc.value = String(s.ecc);
   els.hold.value = String(s.hold);
   els.tcols.value = String(s.tcols);
   els.trows.value = String(s.trows);
@@ -89,12 +93,13 @@ function readForm(): Settings {
     tcols: Math.max(1, Math.min(8, Number(els.tcols.value) || 1)),
     trows: Math.max(1, Math.min(8, Number(els.trows.value) || 1)),
     fps: settings.fps,
+    ecc: Math.max(0, Math.min(3, Number(els.ecc.value) || 0)),
   };
 }
 
 function toConfig(s: Settings): FrameConfig {
   const [w, h] = s.grid.split('x').map(Number);
-  return { w, h, bpc: PALETTES[s.palette].bpc, tileCols: s.tcols, tileRows: s.trows, ecc: 0 };
+  return { w, h, bpc: PALETTES[s.palette].bpc, tileCols: s.tcols, tileRows: s.trows, ecc: s.ecc };
 }
 
 let refreshHz = 60;
@@ -116,7 +121,7 @@ function describe(s: Settings): { text: string; ok: boolean } {
     const k = file ? Math.ceil(file.bytes.length / L.payloadBytes) : 0;
     const lines = [
       `${cfg.w}×${cfg.h} cells · ${L.n} colours (${cfg.bpc} bit/cell) · ${L.numBlocks} blocks of ${L.cellsPerBlock} cells`,
-      `block: ${L.blockBytes} B = 8 header + ${L.payloadBytes} payload + 4 CRC`,
+      `block: ${L.blockBytes} B = 8 header + ${L.payloadBytes} payload + 4 CRC + ${L.rs.parity} Reed–Solomon (fixes up to ${L.rs.nsym.reduce((a, b) => a + b / 2, 0)} bad bytes)`,
       `display ≈ ${refreshHz.toFixed(0)} Hz · hold ${hold}${s.hold ? '' : ' (auto)'} → ${fps.toFixed(1)} frames/s · ${perFrame} B payload/frame`,
       `raw ceiling ≈ ${((perFrame * fps) / 1024).toFixed(1)} KB/s (before camera losses)`,
     ];
@@ -137,7 +142,7 @@ function refresh() {
 }
 
 writeForm(settings);
-for (const el of [els.grid, els.palette, els.hold, els.tcols, els.trows]) el.addEventListener('input', refresh);
+for (const el of [els.grid, els.palette, els.hold, els.tcols, els.trows, els.ecc]) el.addEventListener('input', refresh);
 els.speed.addEventListener('input', () => {
   const p = PRESETS[els.speed.value];
   if (!p) return;
@@ -278,7 +283,7 @@ function start() {
       const secs = (performance.now() - t0) / 1000;
       els.hud.textContent = [
         `${file!.name} · ${fmtBytes(file!.bytes.length)} · K=${enc.k} symbols · session ${session.toString(16).padStart(4, '0')}`,
-        `${cfg.w}×${cfg.h} · ${L.n} colours · ${L.numBlocks} blocks × ${L.payloadBytes} B · cell ${cellPx}px`,
+        `${cfg.w}×${cfg.h} · ${L.n} colours · ${L.numBlocks} blocks × ${L.payloadBytes} B · ECC ${['off', '6%', '12%', '20%'][cfg.ecc]} · cell ${cellPx}px`,
         `hold ${hold} @ ${hz.toFixed(0)} Hz → ${(frames / secs).toFixed(1)} fps · frame ${enc.frameNo} · ESI ${enc.esi}${paused ? ' · PAUSED' : ''}`,
       ].join('\n');
     }
