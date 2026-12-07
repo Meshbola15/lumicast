@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lumicast · Send</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon-192.png" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <script type="module" crossorigin src="./assets/send-BuqiTCuk.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/pwa-BaZwk_P4.js">
+    <link rel="stylesheet" crossorigin href="./assets/pwa-CpO1VuAI.css">
+  </head>
+  <body class="sender">
+    <main id="setup">
+      <h1><a href="./">Lumicast</a> · Send</h1>
+      <section id="drop" class="drop">
+        <p><strong>Drop a file here</strong> or <label class="link">choose one<input type="file" id="file" hidden /></label></p>
+        <p><button id="sample" type="button">Use a sample image</button></p>
+        <p id="fileinfo" class="muted">No file selected.</p>
+      </section>
+      <section class="settings">
+        <h2>Settings</h2>
+        <p><label>Speed <select id="speed"></select></label></p>
+        <div class="grid">
+          <label>Grid <select id="grid"></select></label>
+          <label>Colours <select id="palette"></select></label>
+          <label>Frame hold <input id="hold" type="number" min="0" max="30" step="1" /> <span class="muted">refreshes (0 = auto)</span></label>
+          <label>Blocks <input id="tcols" type="number" min="1" max="8" /> × <input id="trows" type="number" min="1" max="8" /></label>
+          <label>Error correction <select id="ecc"><option value="0">off</option><option value="1">6% (light)</option><option value="2">12%</option><option value="3">20% (strong)</option></select></label>
+        </div>
+        <pre id="capacity" class="muted"></pre>
+      </section>
+      <p><button id="start" class="primary" type="button" disabled>Start transmitting</button></p>
+      <p class="muted small">While transmitting: <kbd>Esc</kbd> stop · <kbd>Space</kbd> pause · <kbd>H</kbd> toggle info.</p>
+    </main>
+    <div id="stage" hidden>
+      <canvas id="canvas"></canvas>
+      <div id="hud"></div>
+    </div>
+  </body>
+</html>

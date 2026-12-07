@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#000000" />
+    <title>Lumicast · Receive</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon-192.png" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <script type="module" crossorigin src="./assets/receive-CNZw28VI.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/pwa-BaZwk_P4.js">
+    <link rel="stylesheet" crossorigin href="./assets/pwa-CpO1VuAI.css">
+  </head>
+  <body class="receiver">
+    <div id="view">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div id="top">
+      <div id="big">Point at the screen</div>
+      <div id="bar"><div id="fill"></div></div>
+    </div>
+    <pre id="diag"></pre>
+    <div id="palette"></div>
+    <div id="controls">
+      <button id="startcam" class="primary" type="button">Start camera</button>
+      <button id="copy" type="button">Copy debug report</button>
+      <button id="diagtoggle" type="button">Hide stats</button>
+    </div>
+    <div id="done" hidden>
+      <div class="card">
+        <h2 id="donetitle">Received</h2>
+        <img id="preview" alt="" hidden />
+        <p id="doneinfo"></p>
+        <p class="buttons">
+          <button id="save" class="primary" type="button">Save</button>
+          <button id="share" type="button" hidden>Share</button>
+          <button id="again" type="button">Receive another</button>
+        </p>
+        <p><button id="copy2" type="button">Copy debug report</button></p>
+      </div>
+    </div>
+  </body>
+</html>
