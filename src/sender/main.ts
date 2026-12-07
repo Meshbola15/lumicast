@@ -1,3 +1,4 @@
+import { setupOffline } from '../pwa.ts';
 import { FrameEncoder, PALETTES, cellsToRGBA } from '../core/encoder.ts';
 import { QUIET, configError, getLayout, type FrameConfig } from '../core/layout.ts';
 import { sha256, toHex } from '../core/util.ts';
@@ -11,13 +12,21 @@ interface Settings {
   hold: number;
   tcols: number;
   trows: number;
+  /** Target frames per second when hold = 0 (auto). */
+  fps: number;
 }
 
-const DEFAULTS: Settings = { grid: '96x54', palette: 'cmyk', hold: 0, tcols: 4, trows: 3 };
-const TARGET_FPS = 15;
+const PRESETS: Record<string, { label: string; s: Omit<Settings, 'hold'> }> = {
+  reliable: { label: 'Reliable', s: { grid: '96x54', palette: 'cmyk', tcols: 4, trows: 3, fps: 15 } },
+  fast: { label: 'Fast', s: { grid: '128x72', palette: 'cube', tcols: 4, trows: 4, fps: 15 } },
+  turbo: { label: 'Turbo (needs a good camera)', s: { grid: '160x90', palette: 'cube', tcols: 5, trows: 4, fps: 20 } },
+};
+
+const DEFAULTS: Settings = { grid: '96x54', palette: 'cmyk', hold: 0, tcols: 4, trows: 3, fps: 15 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const els = {
+  speed: $<HTMLSelectElement>('speed'),
   grid: $<HTMLSelectElement>('grid'),
   palette: $<HTMLSelectElement>('palette'),
   hold: $<HTMLInputElement>('hold'),
@@ -37,6 +46,14 @@ const els = {
 
 for (const [w, h] of GRIDS) els.grid.add(new Option(`${w} × ${h}`, `${w}x${h}`));
 for (const [k, p] of Object.entries(PALETTES)) els.palette.add(new Option(p.label, k));
+for (const [k, p] of Object.entries(PRESETS)) els.speed.add(new Option(p.label, k));
+els.speed.add(new Option('Custom', 'custom'));
+
+function presetOf(s: Settings): string {
+  for (const [k, p] of Object.entries(PRESETS))
+    if (s.hold === 0 && (Object.keys(p.s) as (keyof typeof p.s)[]).every((f) => p.s[f] === s[f])) return k;
+  return 'custom';
+}
 
 function loadSettings(): Settings {
   const s = { ...DEFAULTS };
@@ -56,6 +73,7 @@ function loadSettings(): Settings {
 let settings = loadSettings();
 
 function writeForm(s: Settings) {
+  els.speed.value = presetOf(s);
   els.grid.value = s.grid;
   els.palette.value = s.palette;
   els.hold.value = String(s.hold);
@@ -70,6 +88,7 @@ function readForm(): Settings {
     hold: Math.max(0, Math.min(30, Math.round(Number(els.hold.value)) || 0)),
     tcols: Math.max(1, Math.min(8, Number(els.tcols.value) || 1)),
     trows: Math.max(1, Math.min(8, Number(els.trows.value) || 1)),
+    fps: settings.fps,
   };
 }
 
@@ -82,7 +101,7 @@ let refreshHz = 60;
 
 /** Refreshes each frame is held for; 0 in settings means auto (~15 fps). */
 function effectiveHold(s: Settings): number {
-  return s.hold || Math.max(1, Math.round(refreshHz / TARGET_FPS));
+  return s.hold || Math.max(1, Math.round(refreshHz / s.fps));
 }
 
 function describe(s: Settings): { text: string; ok: boolean } {
@@ -110,6 +129,7 @@ function describe(s: Settings): { text: string; ok: boolean } {
 
 function refresh() {
   settings = readForm();
+  els.speed.value = presetOf(settings);
   localStorage.setItem('lumicast.send', JSON.stringify(settings));
   const d = describe(settings);
   els.capacity.textContent = d.text;
@@ -118,6 +138,13 @@ function refresh() {
 
 writeForm(settings);
 for (const el of [els.grid, els.palette, els.hold, els.tcols, els.trows]) el.addEventListener('input', refresh);
+els.speed.addEventListener('input', () => {
+  const p = PRESETS[els.speed.value];
+  if (!p) return;
+  settings = { ...p.s, hold: 0 };
+  writeForm(settings);
+  refresh();
+});
 
 // ---------- file input ----------
 
@@ -293,3 +320,5 @@ window.addEventListener('keydown', (e) => {
 refresh();
 // Preload a sample so the first visit can start transmitting immediately.
 makeSampleImage().then((b) => (file ? undefined : setFile('lumicast-sample.png', b)));
+
+setupOffline();

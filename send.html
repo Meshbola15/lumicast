@@ -4,6 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Lumicast · Send</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon-192.png" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body class="sender">
@@ -16,6 +20,7 @@
       </section>
       <section class="settings">
         <h2>Settings</h2>
+        <p><label>Speed <select id="speed"></select></label></p>
         <div class="grid">
           <label>Grid <select id="grid"></select></label>
           <label>Colours <select id="palette"></select></label>

@@ -1,3 +1,4 @@
+import { setupOffline } from '../pwa.ts';
 import type { Stats, WorkerIn, WorkerOut } from './protocol.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -327,3 +328,5 @@ if (!navigator.mediaDevices?.getUserMedia) {
   big.textContent = window.isSecureContext ? 'No camera API in this browser' : 'Open this page over HTTPS';
   startBtn.disabled = true;
 }
+
+setupOffline();

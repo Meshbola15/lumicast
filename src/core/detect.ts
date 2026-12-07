@@ -20,6 +20,24 @@ export function toGray(rgba: Uint8ClampedArray | Uint8Array, w: number, h: numbe
   return g;
 }
 
+/** Luminance at half resolution (2x2 box average). */
+export function toGrayHalf(rgba: Uint8ClampedArray | Uint8Array, w: number, dw: number, dh: number, out?: Uint8Array): Uint8Array {
+  const g = out && out.length >= dw * dh ? out : new Uint8Array(dw * dh);
+  for (let y = 0; y < dh; y++) {
+    const r0 = 2 * y * w * 4;
+    const r1 = r0 + w * 4;
+    for (let x = 0; x < dw; x++) {
+      const a = r0 + x * 8;
+      const b = r1 + x * 8;
+      const R = rgba[a] + rgba[a + 4] + rgba[b] + rgba[b + 4];
+      const G = rgba[a + 1] + rgba[a + 5] + rgba[b + 1] + rgba[b + 5];
+      const B = rgba[a + 2] + rgba[a + 6] + rgba[b + 2] + rgba[b + 6];
+      g[y * dw + x] = (R * 77 + G * 150 + B * 29) >> 10;
+    }
+  }
+  return g;
+}
+
 /**
  * 1 = dark. Threshold = 0.85 x local mean over a (2r+1)^2 window, evaluated once
  * per 8x8 pixel block (so the per-pixel work is a single compare).

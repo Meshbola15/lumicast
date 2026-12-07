@@ -1,6 +1,6 @@
 // Camera image -> packets.
 
-import { binarize, findFinders, pickQuads, toGray, type Finder } from './detect.ts';
+import { binarize, findFinders, pickQuads, toGray, toGrayHalf, type Finder } from './detect.ts';
 import { homography, project, type Mat3, type Pt } from './homography.ts';
 import {
   CORNER,
@@ -27,6 +27,8 @@ export interface DecodeResult {
   /** Finder centres TL TR BR BL in image pixels (when found). */
   quad?: Pt[];
   candidates: number;
+  /** Downscale factor used for finder detection. */
+  scale?: number;
   cfg?: FrameConfig;
   module?: number;
   packets: Packet[];
@@ -51,7 +53,8 @@ export interface DecoderState {
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
-function sampleGray(g: Uint8Array, w: number, h: number, x: number, y: number, r: number): number {
+/** Mean luminance around (x,y), read straight from the RGBA frame. */
+function sampleGray(d: Uint8ClampedArray | Uint8Array, w: number, h: number, x: number, y: number, r: number): number {
   const cx = Math.floor(x);
   const cy = Math.floor(y);
   let sum = 0;
@@ -60,7 +63,8 @@ function sampleGray(g: Uint8Array, w: number, h: number, x: number, y: number, r
     if (yy < 0 || yy >= h) continue;
     for (let xx = cx - r; xx <= cx + r; xx++) {
       if (xx < 0 || xx >= w) continue;
-      sum += g[yy * w + xx];
+      const p = (yy * w + xx) * 4;
+      sum += (d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8;
       n++;
     }
   }
@@ -110,7 +114,7 @@ function estimateDims(pts: Pt[], module: number): [number, number] {
 }
 
 /** Local black / white luminance references around each finder. */
-function finderRefs(g: Uint8Array, iw: number, ih: number, H: Mat3, w: number, h: number, r: number): { black: number[]; white: number[] } {
+function finderRefs(g: Uint8ClampedArray | Uint8Array, iw: number, ih: number, H: Mat3, w: number, h: number, r: number): { black: number[]; white: number[] } {
   const black: number[] = [];
   const white: number[] = [];
   for (const [fx, fy] of finderCenters(w, h)) {
@@ -126,7 +130,7 @@ function finderRefs(g: Uint8Array, iw: number, ih: number, H: Mat3, w: number, h
   return { black, white };
 }
 
-function readFormat(g: Uint8Array, iw: number, ih: number, H: Mat3, w: number, h: number, r: number): FrameConfig | null {
+function readFormat(g: Uint8ClampedArray | Uint8Array, iw: number, ih: number, H: Mat3, w: number, h: number, r: number): FrameConfig | null {
   const { black, white } = finderRefs(g, iw, ih, H, w, h, r);
   const bits = new Uint8Array(32);
   formatCenters(w, h).forEach(([x, y], i) => {
@@ -138,7 +142,7 @@ function readFormat(g: Uint8Array, iw: number, ih: number, H: Mat3, w: number, h
 }
 
 /** Darkness of the TL orientation block relative to the other three corners. */
-function orientScore(g: Uint8Array, iw: number, ih: number, H: Mat3, w: number, h: number, r: number): number {
+function orientScore(g: Uint8ClampedArray | Uint8Array, iw: number, ih: number, H: Mat3, w: number, h: number, r: number): number {
   const { black, white } = finderRefs(g, iw, ih, H, w, h, r);
   const dark = orientCenters(w, h).map(([x, y], c) => {
     const [px, py] = project(H, x, y);
@@ -149,7 +153,7 @@ function orientScore(g: Uint8Array, iw: number, ih: number, H: Mat3, w: number, 
 }
 
 /** Find orientation + config for a quad of finder centres (clockwise order). */
-function resolveQuad(g: Uint8Array, iw: number, ih: number, ordered: Pt[], module: number, hint?: FrameConfig): { pts: Pt[]; cfg: FrameConfig; H: Mat3 } | null {
+function resolveQuad(g: Uint8ClampedArray | Uint8Array, iw: number, ih: number, ordered: Pt[], module: number, hint?: FrameConfig): { pts: Pt[]; cfg: FrameConfig; H: Mat3 } | null {
   const r = module >= 5 ? 1 : 0;
   let best: { score: number; pts: Pt[] } | null = null;
   for (let rot = 0; rot < 4; rot++) {
@@ -284,20 +288,30 @@ function valuesToBlocks(values: Uint8Array, L: Layout): Uint8Array[] {
 export function decodeFrame(img: ImageLike, state: DecoderState = {}): DecodeResult {
   const t0 = now();
   const { width: iw, height: ih } = img;
-  state.gray = toGray(img.data, iw, ih, state.gray);
-  state.integral = state.integral && state.integral.length >= (iw + 1) * (ih + 1) ? state.integral : new Uint32Array((iw + 1) * (ih + 1));
-  state.bin = binarize(state.gray, iw, ih, state.bin, state.integral);
+  // Detect finders on a 2x-downscaled image when cells are big enough (4x less work).
+  const scale = state.lastModule && state.lastModule >= 9 ? 2 : 1;
+  const dw = Math.floor(iw / scale);
+  const dh = Math.floor(ih / scale);
+  state.gray = scale === 1 ? toGray(img.data, iw, ih, state.gray) : toGrayHalf(img.data, iw, dw, dh, state.gray);
+  state.integral = state.integral && state.integral.length >= (dw + 1) * (dh + 1) ? state.integral : new Uint32Array((dw + 1) * (dh + 1));
+  state.bin = binarize(state.gray, dw, dh, state.bin, state.integral);
   const t1 = now();
-  const res: DecodeResult = { found: false, candidates: 0, packets: [], blocksOk: 0, blocksBad: 0, ms: { prep: t1 - t0, detect: 0, sample: 0, total: 0 } };
+  const res: DecodeResult = { found: false, candidates: 0, packets: [], blocksOk: 0, blocksBad: 0, scale, ms: { prep: t1 - t0, detect: 0, sample: 0, total: 0 } };
 
-  const rowStep = ih > 900 ? 2 : 1;
-  const finders: Finder[] = findFinders(state.bin, iw, ih, rowStep);
+  const rowStep = dh > 900 ? 2 : 1;
+  const finders: Finder[] = findFinders(state.bin, dw, dh, rowStep);
+  if (scale !== 1)
+    for (const f of finders) {
+      f.x *= scale;
+      f.y *= scale;
+      f.module *= scale;
+    }
   res.candidates = finders.length;
   const quads = pickQuads(finders, 3);
   let resolved: { pts: Pt[]; cfg: FrameConfig; H: Mat3 } | null = null;
   let module = 0;
   for (const q of quads) {
-    resolved = resolveQuad(state.gray, iw, ih, q.pts, q.module, state.lastCfg);
+    resolved = resolveQuad(img.data, iw, ih, q.pts, q.module, state.lastCfg);
     if (resolved) {
       module = q.module;
       break;
@@ -306,6 +320,7 @@ export function decodeFrame(img: ImageLike, state: DecoderState = {}): DecodeRes
   const t2 = now();
   res.ms.detect = t2 - t1;
   if (!resolved) {
+    state.lastModule = undefined; // retry at full resolution next frame
     res.reason = quads.length ? 'format unreadable' : finders.length < 4 ? `only ${finders.length} finders` : 'no plausible quad';
     if (quads.length) res.quad = quads[0].pts;
     res.ms.total = t2 - t0;
