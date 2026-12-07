@@ -11,8 +11,9 @@ const https = fs.existsSync(cert) && fs.existsSync(key) ? { cert: fs.readFileSyn
 export default defineConfig({
   base: './',
   plugins: [serviceWorker(`${root}public`, ['index.html', 'send.html', 'receive.html'])],
-  server: { host: true, port: 5173, https },
-  preview: { host: true, port: 4173, https },
+  // allowedHosts: let tunnels (Tailscale Funnel *.ts.net, etc.) reach the dev server
+  server: { host: true, port: 5173, https, allowedHosts: ['.ts.net', '.local'] },
+  preview: { host: true, port: 4173, https, allowedHosts: ['.ts.net', '.local'] },
   build: {
     target: 'es2022',
     rollupOptions: {

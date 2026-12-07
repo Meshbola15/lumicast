@@ -8,7 +8,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "sim": "node scripts/sim.ts",
-    "cert": "sh scripts/cert.sh"
+    "cert": "sh scripts/cert.sh",
+    "deploy": "sh scripts/deploy.sh"
   },
   "license": "MIT",
   "type": "module",
