@@ -9,12 +9,14 @@
     "test": "vitest run",
     "sim": "node scripts/sim.ts",
     "cert": "sh scripts/cert.sh",
-    "deploy": "sh scripts/deploy.sh"
+    "deploy": "npm run e2e && sh scripts/deploy.sh",
+    "e2e": "sh scripts/e2e/e2e.sh"
   },
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "playwright-core": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"

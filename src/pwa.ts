@@ -13,8 +13,17 @@ export function setupOffline(statusEl?: HTMLElement | null): void {
     set('This browser cannot save Lumicast for offline use.');
     return;
   }
+  // When a new version takes over, reload once so the page matches its assets.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !reloaded) {
+      reloaded = true;
+      location.reload();
+    }
+  });
   navigator.serviceWorker
-    .register('./sw.js')
+    .register('./sw.js', { updateViaCache: 'none' })
     .then(async () => {
       await navigator.serviceWorker.ready;
       set('✓ Saved for offline use: Lumicast now works in airplane mode on this device.');

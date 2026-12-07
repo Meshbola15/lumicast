@@ -3,3 +3,5 @@ dist
 .certs
 *.log
 .DS_Store
+scripts/e2e/code.y4m
+scripts/e2e/*.png

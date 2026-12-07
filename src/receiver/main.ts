@@ -115,7 +115,13 @@ async function startCamera() {
     }
   }
   if (!stream) {
-    big.textContent = window.isSecureContext ? 'Camera unavailable' : 'Camera needs HTTPS';
+    const denied = errors.some((e) => e.startsWith('NotAllowedError'));
+    big.textContent = !window.isSecureContext
+      ? 'Camera needs HTTPS'
+      : denied
+        ? 'Camera blocked: allow camera access for this site, then tap Start camera'
+        : 'Camera unavailable';
+    startBtn.hidden = false;
     startBtn.disabled = false;
     return;
   }
@@ -128,6 +134,8 @@ async function startCamera() {
   video.srcObject = stream;
   await video.play().catch(logError);
   startBtn.hidden = true;
+  camFrames = 0;
+  camFpsT = performance.now();
   big.textContent = 'Point at the screen';
   try {
     await (navigator as Navigator & { wakeLock?: { request(t: string): Promise<unknown> } }).wakeLock?.request('screen');
@@ -208,7 +216,7 @@ function diagText(s: Stats): string {
   const eta = s.eta == null ? '–' : s.eta < 1 ? '<1 s' : `${s.eta.toFixed(0)} s`;
   return [
     `markers   ${s.found ? 'FOUND' : 'no'}${s.found ? '' : ` (${s.reason}, ${s.candidates} cand.)`}`,
-    `camera    ${s.imgW}×${s.imgH} @ ${camFps.toFixed(0)} fps`,
+    `camera    ${s.imgW}×${s.imgH} @ ${camFps ? camFps.toFixed(0) : "…"} fps`,
     `decode    ${s.decodeFps.toFixed(1)} fps · ${s.ms.worker.toFixed(0)} ms (prep ${s.ms.prep.toFixed(0)} / det ${s.ms.detect.toFixed(0)} / read ${s.ms.sample.toFixed(0)})`,
     `lock      ${(s.foundRate * 100).toFixed(0)}% of frames${s.module ? ` · cell ≈ ${s.module.toFixed(1)} px` : ''}`,
     `blocks/s  ${s.okPerSec.toFixed(0)} ok · ${s.badPerSec.toFixed(0)} CRC fail (this frame ${s.frameOk}/${s.frameOk + s.frameBad})`,
@@ -327,6 +335,10 @@ document.addEventListener('visibilitychange', () => {
 if (!navigator.mediaDevices?.getUserMedia) {
   big.textContent = window.isSecureContext ? 'No camera API in this browser' : 'Open this page over HTTPS';
   startBtn.disabled = true;
+} else {
+  // Start straight away; the button stays as a fallback if the browser wants a tap.
+  big.textContent = 'Starting camera…';
+  startCamera();
 }
 
 setupOffline();

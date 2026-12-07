@@ -30,6 +30,6 @@ export async function makeSampleImage(): Promise<Uint8Array> {
   g.font = '11px system-ui, sans-serif';
   g.fillStyle = '#ffffffb0';
   g.fillText('sent with light · ' + new Date().toISOString().slice(0, 19).replace('T', ' '), w / 2, h / 2 + 24);
-  const blob = await new Promise<Blob>((res) => c.toBlob((b) => res(b!), 'image/png'));
+  const blob = await new Promise<Blob>((res) => c.toBlob((b) => res(b!), 'image/jpeg', 0.82));
   return new Uint8Array(await blob.arrayBuffer());
 }

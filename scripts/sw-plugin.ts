@@ -22,14 +22,17 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    const hit = await cache.match(req, { ignoreSearch: true });
-    if (hit) return hit;
-    try {
-      return await fetch(req);
-    } catch (err) {
-      if (req.mode === 'navigate') return (await cache.match('./index.html')) || Response.error();
-      throw err;
+    // Pages: network first (so fixes arrive immediately), cache when offline.
+    if (req.mode === 'navigate') {
+      try {
+        const res = await fetch(req, { cache: 'no-cache' });
+        if (res.ok) return res;
+      } catch {}
+      return (await cache.match(req, { ignoreSearch: true })) || (await cache.match('./index.html')) || Response.error();
     }
+    // Hashed assets: cache first.
+    const hit = await cache.match(req, { ignoreSearch: true });
+    return hit || fetch(req);
   })());
 });
 `;

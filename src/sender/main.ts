@@ -159,10 +159,10 @@ async function setFile(name: string, bytes: Uint8Array) {
   const sha = await sha256(bytes);
   file = { name, bytes, sha };
   els.fileinfo.textContent = `${name} · ${fmtBytes(bytes.length)} · sha256 ${toHex(sha).slice(0, 16)}…`;
-  els.fileinfo.classList.toggle('muted', name === 'lumicast-sample.png');
+  els.fileinfo.classList.toggle('muted', name === 'lumicast-sample.jpg');
   refresh();
 // Preload a sample so the first visit can start transmitting immediately.
-makeSampleImage().then((b) => (file ? undefined : setFile('lumicast-sample.png', b)));
+makeSampleImage().then((b) => (file ? undefined : setFile('lumicast-sample.jpg', b)));
 }
 
 function fmtBytes(n: number): string {
@@ -186,7 +186,7 @@ els.drop.addEventListener('drop', async (e) => {
 });
 els.sample.addEventListener('click', async () => {
   const bytes = await makeSampleImage();
-  await setFile('lumicast-sample.png', bytes);
+  await setFile('lumicast-sample.jpg', bytes);
 });
 
 // ---------- refresh-rate probe ----------
@@ -203,7 +203,7 @@ els.sample.addEventListener('click', async () => {
       refreshHz = 1000 / dts[dts.length >> 1];
       refresh();
 // Preload a sample so the first visit can start transmitting immediately.
-makeSampleImage().then((b) => (file ? undefined : setFile('lumicast-sample.png', b)));
+makeSampleImage().then((b) => (file ? undefined : setFile('lumicast-sample.jpg', b)));
     }
   };
   requestAnimationFrame(tick);
@@ -319,6 +319,6 @@ window.addEventListener('keydown', (e) => {
 });
 refresh();
 // Preload a sample so the first visit can start transmitting immediately.
-makeSampleImage().then((b) => (file ? undefined : setFile('lumicast-sample.png', b)));
+makeSampleImage().then((b) => (file ? undefined : setFile('lumicast-sample.jpg', b)));
 
 setupOffline();
